@@ -236,7 +236,7 @@ public class ACMEClient {
         }
     }
 
-    public ACMEOrder refreshOrder(ACMEAccount account, ACMEOrder order)
+    public Pair<ACMEOrder,Optional<Duration>> refreshOrder(ACMEAccount account, ACMEOrder order)
             throws FailedToContactServerException, InvalidJSONResponseException {
         mustBeNotNull(account, "account");
         mustBeNotNull(order, "order");
@@ -259,7 +259,7 @@ public class ACMEClient {
             }
             var orderLocation = order.location();
             var newOrderRes = JSONObject.fromJson(res.body(), NewOrderResponse.class);
-            return new ACMEOrder(orderLocation,
+            var newOrder = new ACMEOrder(orderLocation,
                     newOrderRes.getStatus(),
                     parseTimeIfExists(newOrderRes.getExpires()),
                     parseTimeIfExists(newOrderRes.getNotBefore()),
@@ -268,6 +268,8 @@ public class ACMEClient {
                     newOrderRes.getAuthorizations(),
                     newOrderRes.getFinalize(),
                     Optional.ofNullable(newOrderRes.getCertificate()));
+            return Pair.of(newOrder, res.headers().firstValue("Retry-After")
+                .flatMap(HttpUtils::parseRetryAfter));
         } catch (IOException | InterruptedException e) {
             throw new FailedToContactServerException("Failed to send to new order endpoint", e);
         }
@@ -277,7 +279,7 @@ public class ACMEClient {
             throws FailedToContactServerException, InvalidJSONResponseException {
         mustBeNotNull(account, "account");
         mustBeNotNull(order, "order");
-        return refreshOrder(account, order).status();
+        return refreshOrder(account, order).getLeft().status();
     }
 
     public boolean isOrderReady(ACMEAccount account, ACMEOrder order) throws FailedToContactServerException {
@@ -412,7 +414,7 @@ public class ACMEClient {
             throw new OrderNotReadyException("Order is not valid for getting certificate yet!" +
                     " Current status: %s".formatted(status));
         }
-        String certUrl = refreshOrder(account, order).certificateURL().orElseThrow();
+        String certUrl = refreshOrder(account, order).getLeft().certificateURL().orElseThrow();
         var jws = ACMEJWS.withAccountLocation(account.location(), getNextNonce(), certUrl,
                 account.keyPair().getPrivate());
         var req = JoseHttpRequest.newBuilder(URI.create(certUrl))
