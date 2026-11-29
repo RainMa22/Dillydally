@@ -254,22 +254,20 @@ public class ACMEClient {
         HttpResponse<String> res = null;
         try {
             res = acmeHttpClient.send(req, BodyHandlers.ofString());
-            if (HttpStatus.isSuccess(res.statusCode())) {
-                var orderLocation = order.location();
-                System.out.println(new JSONObject(res.body()).toString(2));
-                var newOrderRes = JSONObject.fromJson(res.body(), NewOrderResponse.class);
-                return new ACMEOrder(orderLocation,
-                        newOrderRes.getStatus(),
-                        parseTimeIfExists(newOrderRes.getExpires()),
-                        parseTimeIfExists(newOrderRes.getNotBefore()),
-                        parseTimeIfExists(newOrderRes.getNotAfter()),
-                        newOrderRes.getIdentifiers(),
-                        newOrderRes.getAuthorizations(),
-                        newOrderRes.getFinalize(),
-                        Optional.ofNullable(newOrderRes.getCertificate()));
-            } else {
+            if (!HttpStatus.isSuccess(res.statusCode())) {
                 throw new IOException("Bad Order response: [status %d] %s".formatted(res.statusCode(), res.body()));
             }
+            var orderLocation = order.location();
+            var newOrderRes = JSONObject.fromJson(res.body(), NewOrderResponse.class);
+            return new ACMEOrder(orderLocation,
+                    newOrderRes.getStatus(),
+                    parseTimeIfExists(newOrderRes.getExpires()),
+                    parseTimeIfExists(newOrderRes.getNotBefore()),
+                    parseTimeIfExists(newOrderRes.getNotAfter()),
+                    newOrderRes.getIdentifiers(),
+                    newOrderRes.getAuthorizations(),
+                    newOrderRes.getFinalize(),
+                    Optional.ofNullable(newOrderRes.getCertificate()));
         } catch (IOException | InterruptedException e) {
             throw new FailedToContactServerException("Failed to send to new order endpoint", e);
         }
@@ -302,7 +300,7 @@ public class ACMEClient {
         HttpResponse<String> res;
         try {
             res = acmeHttpClient.send(req, BodyHandlers.ofString());
-            if (HttpStatus.isSuccess(res.statusCode())) {
+            if (!HttpStatus.isSuccess(res.statusCode())) {
                 throw new IOException("Invalid Response [status: %d] %s"
                         .formatted(res.statusCode(), res.body()));
             }
@@ -415,8 +413,8 @@ public class ACMEClient {
                     " Current status: %s".formatted(status));
         }
         String certUrl = refreshOrder(account, order).certificateURL().orElseThrow();
-        var jws = ACMEJWS.withAccountLocation(account.location(), getNextNonce(), certUrl, 
-        account.keyPair().getPrivate());
+        var jws = ACMEJWS.withAccountLocation(account.location(), getNextNonce(), certUrl,
+                account.keyPair().getPrivate());
         var req = JoseHttpRequest.newBuilder(URI.create(certUrl))
                 .POST(BodyPublishers.ofString(ACMEJWS.toString(jws)))
                 .build();
