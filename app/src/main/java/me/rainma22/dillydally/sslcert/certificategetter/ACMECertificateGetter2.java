@@ -7,6 +7,7 @@ import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.concurrent.atomic.AtomicReference;
@@ -88,7 +89,7 @@ class ACMECertificateGetter2 implements CertificateGetterInterface {
                 } else {
                         ACMEAccount account;
                         AtomicReference<ACMEOrder> order = new AtomicReference<>();
-                        List<AutoCloseable> cleanups = List.of();
+                        List<AutoCloseable> cleanups = new ArrayList<>();
                         try {
                                 boolean shouldRenew = false;
                                 try {
@@ -139,41 +140,27 @@ class ACMECertificateGetter2 implements CertificateGetterInterface {
                                         logger.warn("Unsupported challenge completor type.");
                                         throw e;
                                 }
-                                cleanups = order.get().authzURLs().stream()
-                                                .map(authzStr -> {
-                                                        try {
-                                                                return acmeClient.getAuthz(account, authzStr);
-                                                        } catch (FailedToContactServerException
-                                                                        | InvalidJSONResponseException e) {
-                                                                throw new RuntimeException(e);
-                                                        }
-                                                })
-                                                .map(authz -> authz.challenge().stream()
-                                                                .filter(chal -> chal.getType()
-                                                                                .equalsIgnoreCase("http-01"))
-                                                                .findAny()
-                                                                .map(chal -> {
-                                                                        try {
-                                                                                AutoCloseable res = completor
-                                                                                                .completeChallenge(
-                                                                                                                chal,
-                                                                                                                acmeKeyPair);
-                                                                                acmeClient.submitChallenge(account,
-                                                                                                chal.getUrl());
-                                                                                return res;
-                                                                        } catch (IOException
-                                                                                        | FailedToContactServerException
-                                                                                        | InvalidJSONResponseException e) {
-                                                                                throw new RuntimeException(e);
-                                                                        }
-                                                                })
-                                                                .orElseThrow(() -> new NoSuchElementException(
-                                                                                "No http-01 challenge found")))
-                                                .toList();
+                                cleanups.clear();
+                                for (String authzStr : order.get().authzURLs()) {
+                                        var authz = acmeClient.getAuthz(account, authzStr);
+                                        var http01Chal = authz.challenge().stream()
+                                                        .filter(chal -> chal.getType()
+                                                                        .equalsIgnoreCase("http-01"))
+                                                        .findAny()
+                                                        .orElseThrow(() -> new NoSuchElementException(
+                                                                        "No http-01 challenge found"));
+                                        cleanups.add(completor
+                                                        .completeChallenge(
+                                                                        http01Chal,
+                                                                        acmeKeyPair));
+                                        acmeClient.submitChallenge(account,
+                                                        http01Chal.getUrl());
+                                }
                                 try {
                                         order.set(withRetries(() -> {
-                                                // TODO: better polling logic, 
-                                                // a refactor of ACMEClient getNewStatus/RefreshOrder method likely needed
+                                                // TODO: better polling logic,
+                                                // a refactor of ACMEClient getNewStatus/RefreshOrder method likely
+                                                // needed
                                                 String status = withRetries(() -> acmeClient
                                                                 .getNewStatus(account, order.get()),
                                                                 DillyDallyException.class);
