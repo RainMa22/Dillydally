@@ -85,6 +85,10 @@ class ACMECertificateGetter2 implements CertificateGetterInterface {
         private FailableSupplier<ACMEOrder, DillyDallyException> refreshOrderAndWaitRetry(ACMEAccount account,
                         AtomicReference<ACMEOrder> order, String statusToCheck) {
                 return () -> {
+                        if(statusToCheck.equals(order.get().status())){
+                                logger.info("order already {}, returning", statusToCheck);
+                                return order.get();
+                        }
                         var pair = acmeClient.refreshOrder(account, order.get());
                         String status = pair.getLeft().status();
                         if (ResponseConstants.INVALID.equals(status)) {
@@ -237,17 +241,15 @@ class ACMECertificateGetter2 implements CertificateGetterInterface {
                                         logger.info("returning stored sslkey and certs");
                                         return Pair.of(sslKeyPair, certs);
                                 }
-                                if (sslKeyPair == null) {
-                                        logger.info("generating new SSL key pair to sign");
-                                        KeyPairGenerator gen;
-                                        try {
-                                                gen = KeyPairGenerator.getInstance("RSA");
-                                        } catch (NoSuchAlgorithmException e) {
-                                                throw new DillyDallyRuntimeException(e);
-                                        }
-                                        gen.initialize(2048);
-                                        newKp = gen.genKeyPair();
+                                logger.info("generating new SSL key pair to sign");
+                                KeyPairGenerator gen;
+                                try {
+                                        gen = KeyPairGenerator.getInstance("RSA");
+                                } catch (NoSuchAlgorithmException e) {
+                                        throw new DillyDallyRuntimeException(e);
                                 }
+                                gen.initialize(2048);
+                                newKp = gen.genKeyPair();
                                 account = retryPassthroughWithMessage(
                                                 () -> acmeClient.registerAccount(acmeKeyPair),
                                                 FailedToContactServerException.class,
