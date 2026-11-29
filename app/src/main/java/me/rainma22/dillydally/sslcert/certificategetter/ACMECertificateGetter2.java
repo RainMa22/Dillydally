@@ -165,7 +165,7 @@ class ACMECertificateGetter2 implements CertificateGetterInterface {
                                                                 .getNewStatus(account, order.get()),
                                                                 DillyDallyException.class);
                                                 if (ResponseConstants.INVALID.equals(status)) {
-                                                        throw new DillyDallyException(
+                                                        throw new DillyDallyRuntimeException(
                                                                         "Unrecoverable, order status is invalid");
                                                 }
                                                 if (ResponseConstants.READY.equals(status)) {
@@ -180,7 +180,7 @@ class ACMECertificateGetter2 implements CertificateGetterInterface {
                                                 try {
                                                         Thread.sleep(Duration.ofSeconds(1));
                                                 } catch (InterruptedException e) {
-                                                        // ignored
+                                                        throw new RuntimeException(e);
                                                 }
                                                 throw new DillyDallyException("Retrying polling");
                                         }, DillyDallyException.class));
