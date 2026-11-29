@@ -21,7 +21,6 @@ import me.rainma22.dillydally.conf.ConfBean;
 import me.rainma22.dillydally.exceptions.DillyDallyException;
 import me.rainma22.dillydally.exceptions.DillyDallyRuntimeException;
 import me.rainma22.dillydally.exceptions.FailedToContactServerException;
-import me.rainma22.dillydally.exceptions.InvalidJSONResponseException;
 import me.rainma22.dillydally.exceptions.UnsupportedCompletorTypeException;
 import me.rainma22.dillydally.sslcert.ResponseConstants;
 import me.rainma22.dillydally.sslcert.certificategetter.acme.ACMEAccount;
@@ -35,7 +34,7 @@ import me.rainma22.dillydally.util.RetryUtils;
 import static me.rainma22.dillydally.util.RetryUtils.withRetries;
 
 /**
- * ACME-supporting certificate getter with state machine design
+ * ACME-supporting certificate getter
  */
 class ACMECertificateGetter2 implements CertificateGetterInterface {
         private static final Logger logger = LogManager.getLogger();
@@ -134,99 +133,115 @@ class ACMECertificateGetter2 implements CertificateGetterInterface {
                                         logger.warn("Failed to contact server when creating an ACME Order");
                                         throw e;
                                 }
-                                ChallengeCompletor completor;
-                                try {
-                                        completor = ChallengeCompletors.fromConf(conf);
-                                } catch (UnsupportedCompletorTypeException e) {
-                                        logger.warn("Unsupported challenge completor type.");
-                                        throw e;
-                                }
-                                cleanups.clear();
-                                for (String authzStr : order.get().authzURLs()) {
-                                        var authz = withRetries(() -> acmeClient.getAuthz(account, authzStr),
-                                                        DillyDallyException.class);
-                                        if (ResponseConstants.VALID != authz.status()) {
-                                                var http01Chal = authz.challenge().stream()
-                                                                .filter(chal -> chal.getType()
-                                                                                .equalsIgnoreCase("http-01"))
-                                                                .findAny()
-                                                                .orElseThrow(() -> new NoSuchElementException(
-                                                                                "No http-01 challenge found"));
-                                                cleanups.add(completor
-                                                                .completeChallenge(
-                                                                                http01Chal,
-                                                                                acmeKeyPair));
-                                                withRetries(() -> acmeClient.submitChallenge(account,
-                                                                http01Chal.getUrl()),
-                                                                DillyDallyException.class);
+                                if (!ResponseConstants.VALID.equals(order.get().status())) {
+                                        if (!ResponseConstants.READY.equals(order.get().status())) {
+                                                ChallengeCompletor completor;
+                                                try {
+                                                        completor = ChallengeCompletors.fromConf(conf);
+                                                } catch (UnsupportedCompletorTypeException e) {
+                                                        logger.warn("Unsupported challenge completor type.");
+                                                        throw e;
+                                                }
+                                                cleanups.clear();
+                                                for (String authzStr : order.get().authzURLs()) {
+                                                        var authz = withRetries(
+                                                                        () -> acmeClient.getAuthz(account, authzStr),
+                                                                        DillyDallyException.class);
+                                                        if (!ResponseConstants.VALID.equals(authz.status())) {
+                                                                var http01Chal = authz.challenge().stream()
+                                                                                .filter(chal -> chal.getType()
+                                                                                                .equalsIgnoreCase(
+                                                                                                                "http-01"))
+                                                                                .findAny()
+                                                                                .orElseThrow(() -> new NoSuchElementException(
+                                                                                                "No http-01 challenge found"));
+                                                                cleanups.add(completor
+                                                                                .completeChallenge(
+                                                                                                http01Chal,
+                                                                                                acmeKeyPair));
+                                                                withRetries(() -> acmeClient.submitChallenge(account,
+                                                                                http01Chal.getUrl()),
+                                                                                DillyDallyException.class);
+                                                        }
+                                                }
+                                                try {
+                                                        order.set(withRetries(() -> {
+                                                                var pair = acmeClient.refreshOrder(account,
+                                                                                order.get());
+                                                                String status = pair.getLeft().status();
+                                                                if (ResponseConstants.INVALID.equals(status)) {
+                                                                        throw new DillyDallyRuntimeException(
+                                                                                        "Unrecoverable, order status is invalid");
+                                                                }
+                                                                if (ResponseConstants.READY.equals(status)) {
+                                                                        return pair.getLeft();
+                                                                }
+                                                                logger.info(
+                                                                                "waiting for order to be ready: current order status: {}",
+                                                                                status);
+                                                                try {
+                                                                        Thread.sleep(pair.getRight()
+                                                                                        .orElse(Duration.ofSeconds(1)));
+                                                                } catch (InterruptedException e) {
+                                                                        Thread.currentThread().interrupt();
+                                                                        throw new RuntimeException(
+                                                                                        "Unexpected Interrupt", e);
+                                                                }
+                                                                throw new DillyDallyException("Retrying polling");
+                                                        }, DillyDallyException.class));
+                                                } catch (DillyDallyException e) {
+                                                        logger.warn("Error while polling for order to be ready");
+                                                        throw e;
+                                                }
                                         }
-                                }
-                                try {
-                                        order.set(withRetries(() -> {
-                                                var pair = acmeClient.refreshOrder(account, order.get());
-                                                String status = pair.getLeft().status();
-                                                if (ResponseConstants.INVALID.equals(status)) {
-                                                        throw new DillyDallyRuntimeException(
-                                                                        "Unrecoverable, order status is invalid");
-                                                }
-                                                if (ResponseConstants.READY.equals(status)) {
-                                                        return pair.getLeft();
-                                                }
-                                                logger.info(
-                                                                "waiting for order to be ready: current order status: {}",
-                                                                status);
-                                                try {
-                                                        Thread.sleep(pair.getRight().orElse(Duration.ofSeconds(1)));
-                                                } catch (InterruptedException e) {
-                                                        throw new RuntimeException("Unexpected Interrupt", e);
-                                                }
-                                                throw new DillyDallyException("Retrying polling");
-                                        }, DillyDallyException.class));
-                                } catch (DillyDallyException e) {
-                                        logger.warn("Error while polling for order to be ready");
-                                        throw e;
-                                }
-                                try {
-                                        var csr = GenUtils.genCSR(conf, sslKeyPair);
-                                        var finalizeOrder = withRetries(
-                                                        () -> acmeClient.sendFinalize(account, order.get(), csr),
-                                                        DillyDallyException.class);
-                                        order.set(finalizeOrder.getLeft());
-                                        Duration waitDuration = finalizeOrder.getRight().orElse(Duration.ZERO);
-                                        Thread.sleep(waitDuration);
-                                } catch (OperatorCreationException | NoSuchAlgorithmException
-                                                | IOException ex) {
-                                        logger.warn("Failed to generate CSR");
-                                        throw ex;
-                                } catch (DillyDallyException e) {
-                                        logger.warn("failed to finalize order");
-                                        throw e;
-                                }
-                                // poll until order is valid
-                                try {
-                                        order.set(withRetries(() -> {
-                                                var pair = acmeClient.refreshOrder(account, order.get());
-                                                String status = pair.getLeft().status();
-                                                if (ResponseConstants.INVALID.equals(status)) {
-                                                        throw new DillyDallyRuntimeException(
-                                                                        "Unrecoverable, order status is invalid");
-                                                }
-                                                if (ResponseConstants.VALID.equals(status)) {
-                                                        return pair.getLeft();
-                                                }
-                                                logger.info(
-                                                                "waiting for order to be VALID: current order status: {}",
-                                                                status);
-                                                try {
-                                                        Thread.sleep(pair.getRight().orElse(Duration.ofSeconds(1)));
-                                                } catch (InterruptedException e) {
-                                                        throw new RuntimeException("Unexpected Interrupt", e);
-                                                }
-                                                throw new DillyDallyException("Retrying polling");
-                                        }, DillyDallyException.class));
-                                } catch (DillyDallyException e) {
-                                        logger.warn("Error while polling for order to be ready");
-                                        throw e;
+                                        try {
+                                                var csr = GenUtils.genCSR(conf, sslKeyPair);
+                                                var finalizeOrder = withRetries(
+                                                                () -> acmeClient.sendFinalize(account, order.get(),
+                                                                                csr),
+                                                                DillyDallyException.class);
+                                                order.set(finalizeOrder.getLeft());
+                                                Duration waitDuration = finalizeOrder.getRight().orElse(Duration.ZERO);
+                                                Thread.sleep(waitDuration);
+                                        } catch (InterruptedException ie) {
+                                                Thread.currentThread().interrupt();
+                                                throw new RuntimeException("Unexpected Interrupt", ie);
+                                        } catch (OperatorCreationException | NoSuchAlgorithmException
+                                                        | IOException ex) {
+                                                logger.warn("Failed to generate CSR");
+                                                throw ex;
+                                        } catch (DillyDallyException e) {
+                                                logger.warn("failed to finalize order");
+                                                throw e;
+                                        }
+                                        // poll until order is valid
+                                        try {
+                                                order.set(withRetries(() -> {
+                                                        var pair = acmeClient.refreshOrder(account, order.get());
+                                                        String status = pair.getLeft().status();
+                                                        if (ResponseConstants.INVALID.equals(status)) {
+                                                                throw new DillyDallyRuntimeException(
+                                                                                "Unrecoverable, order status is invalid");
+                                                        }
+                                                        if (ResponseConstants.VALID.equals(status)) {
+                                                                return pair.getLeft();
+                                                        }
+                                                        logger.info(
+                                                                        "waiting for order to be valid: current order status: {}",
+                                                                        status);
+                                                        try {
+                                                                Thread.sleep(pair.getRight()
+                                                                                .orElse(Duration.ofSeconds(1)));
+                                                        } catch (InterruptedException e) {
+                                                                Thread.currentThread().interrupt();
+                                                                throw new RuntimeException("Unexpected Interrupt", e);
+                                                        }
+                                                        throw new DillyDallyException("Retrying polling");
+                                                }, DillyDallyException.class));
+                                        } catch (DillyDallyException e) {
+                                                logger.warn("Error while polling for order to be valid");
+                                                throw e;
+                                        }
                                 }
                                 try {
                                         certs = withRetries(() -> acmeClient.getCertificateChain(account, order.get()),
