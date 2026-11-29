@@ -16,11 +16,10 @@ public class RetryUtils {
     public static <T, E extends Exception> T withRetries(FailableSupplier<T, E> supp, Class<E> exceptionClass)
             throws E {
         E exception = null;
-        for (int i = 0; i <= nRetries;) {
+        for (int i = 0; i <= nRetries; i++) {
             try {
                 return supp.get();
             } catch (Exception e) {
-                i++;
                 if (exception != null)
                     e.addSuppressed(exception);
                 if (exceptionClass.isInstance(e)) {
