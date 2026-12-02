@@ -39,6 +39,24 @@ All configuration lives in `config/config.json`. The server writes defaults on f
 
 see [USAGE.md](./USAGE.md).
 
+## Testing
+
+### Unit Tests (Java-only)
+
+Runs offline with no external dependencies:
+
+```bash
+./gradlew test
+```
+
+### Integration Tests (Pebble ACME)
+
+Exercises the full ACME issuance and ARI renewal lifecycle against a local Pebble test server. Requires **Go** (version specified in [testing/pebble/go.mod](./testing/pebble/go.mod)), which Gradle uses to automatically install the pinned Pebble binary before running tests:
+
+```bash
+./gradlew integrationTest
+```
+
 ## License
 
 See [LICENSE](./LICENSE)
