@@ -395,9 +395,9 @@ public class ACMEClient {
             RenewalInfoResponse renewalInfo = JSONObject.fromJson(res.body(), RenewalInfoResponse.class);
             var suggestedWindow = renewalInfo.getSuggestedWindow();
             Instant notBefore = Instant
-                    .from(DateTimeFormatter.ISO_DATE_TIME.parse(suggestedWindow.getNotBefore()));
+                    .from(DateTimeFormatter.ISO_DATE_TIME.parse(suggestedWindow.getStart()));
             Instant notAfter = Instant
-                    .from(DateTimeFormatter.ISO_DATE_TIME.parse(suggestedWindow.getNotAfter()));
+                    .from(DateTimeFormatter.ISO_DATE_TIME.parse(suggestedWindow.getEnd()));
             Instant now = Instant.now();
             return notBefore.isBefore(now) || notAfter.isBefore(now);
         } else {
