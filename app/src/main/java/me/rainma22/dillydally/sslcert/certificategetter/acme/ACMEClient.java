@@ -13,7 +13,6 @@ import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAccessor;
 import java.util.ArrayList;
@@ -25,6 +24,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.bouncycastle.asn1.x509.AuthorityKeyIdentifier;
+import org.bouncycastle.cert.jcajce.JcaX509ExtensionUtils;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -87,7 +88,15 @@ public class ACMEClient {
         mustBeNotNull(cert, "certificate");
         final Encoder base64url = Base64.getUrlEncoder().withoutPadding();
         byte[] serial = cert.getSerialNumber().toByteArray();
-        String akiBase64 = base64url.encodeToString(cert.getExtensionValue("2.5.29.35"));
+        byte[] akiExt = cert.getExtensionValue("2.5.29.35");
+        byte[] akiKeyId;
+        try {
+            var aki = AuthorityKeyIdentifier.getInstance(JcaX509ExtensionUtils.parseExtensionValue(akiExt));
+            akiKeyId = aki.getKeyIdentifierOctets();
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Failed to parse AuthorityKeyIdentifier extension", e);
+        }
+        String akiBase64 = base64url.encodeToString(akiKeyId);
         String serialBase64 = base64url.encodeToString(serial);
         String certId = akiBase64 + "." + serialBase64;
         return certId;
@@ -369,14 +378,9 @@ public class ACMEClient {
     public boolean shouldRenew(X509Certificate[] certChain) throws FailedToContactServerException {
         mustBeNotNull(certChain);
         if (resLoc.isARISupported()) {
-            final Encoder base64url = Base64.getUrlEncoder().withoutPadding();
-            byte[] serial = certChain[0].getSerialNumber().toByteArray();
-            // get authorityKeyIdentifier
-            String akiBase64 = base64url.encodeToString(certChain[0].getExtensionValue("2.5.29.35"));
-            String serialBase64 = base64url.encodeToString(serial);
-            String certId = akiBase64 + "." + serialBase64;
+            String certId = serializeCertificate(certChain[0]);
             HttpRequest req = HttpRequest
-                    .newBuilder(URI.create(resLoc.getRenewalInfo() + "/").resolve("/" + certId))
+                    .newBuilder(URI.create(resLoc.getRenewalInfo() + "/").resolve(certId))
                     .GET()
                     .build();
             HttpResponse<String> res;
@@ -390,11 +394,12 @@ public class ACMEClient {
             }
             RenewalInfoResponse renewalInfo = JSONObject.fromJson(res.body(), RenewalInfoResponse.class);
             var suggestedWindow = renewalInfo.getSuggestedWindow();
-            LocalDateTime notBefore = LocalDateTime
+            Instant notBefore = Instant
                     .from(DateTimeFormatter.ISO_DATE_TIME.parse(suggestedWindow.getNotBefore()));
-            LocalDateTime notAfter = LocalDateTime
+            Instant notAfter = Instant
                     .from(DateTimeFormatter.ISO_DATE_TIME.parse(suggestedWindow.getNotAfter()));
-            return notBefore.isBefore(LocalDateTime.now()) || notAfter.isBefore(LocalDateTime.now());
+            Instant now = Instant.now();
+            return notBefore.isBefore(now) || notAfter.isBefore(now);
         } else {
             Date notAfter = certChain[0].getNotAfter();
             Date now = Date.from(Instant.now());

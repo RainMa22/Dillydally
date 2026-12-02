@@ -113,7 +113,7 @@ class ACMECertificateGetter2 implements CertificateGetterInterface {
                 };
         }
 
-        private ACMEOrder getValidOrder(ACMEAccount account, KeyPair sslKeyPair) throws Exception {
+        private ACMEOrder getValidOrder(ACMEAccount account, KeyPair newKp) throws Exception {
                 AtomicReference<ACMEOrder> order = new AtomicReference<>();
                 try {
                         order.set(withRetries(() -> acmeClient
@@ -126,7 +126,7 @@ class ACMECertificateGetter2 implements CertificateGetterInterface {
                 if (!ResponseConstants.VALID.equals(order.get().status())) {
                         order.set(getReadiedOrder(account, order.get()));
                         try {
-                                var csr = GenUtils.genCSR(conf, sslKeyPair);
+                                var csr = GenUtils.genCSR(conf, newKp);
                                 var finalizeOrder = withRetries(
                                                 () -> acmeClient.sendFinalize(account, order.get(),
                                                                 csr),
