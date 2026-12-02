@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -115,15 +116,55 @@ public class testIntegration {
         fail("Timed out waiting for Pebble to listen on " + listenAddress);
     }
 
+    private static PebbleConfigBean createPebbleConfig(long defaultValiditySeconds) {
+        PebbleConfigBean pebbleConfig = new PebbleConfigBean();
+        PebbleBean pebbleBean = new PebbleBean();
+        pebbleBean.setHttpPort(HTTP_PORT);
+        pebbleBean.getProfiles().get("default").setValidityPeriod(defaultValiditySeconds);
+        pebbleConfig.setPebble(pebbleBean);
+        return pebbleConfig;
+    }
+
+    private static void startPebble(PebbleConfigBean pebbleConfig) {
+        stopPebble();
+        try {
+            Files.write(dirPath.resolve("pebble-conf.json"),
+                    pebbleConfig.toJson().toString().getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            fail("Failed to write pebble-conf.json", e);
+        }
+        // Launch Pebble inside the temp dir so relative cert.pem/key.pem paths resolve
+        ProcessBuilder pebbleProcBuilder = new ProcessBuilder(
+                "pebble", "-config", dirPath.resolve("pebble-conf.json").toAbsolutePath().toString())
+                .directory(dirPath.toFile())
+                .inheritIO();
+        try {
+            pebbleProcess = pebbleProcBuilder.start();
+        } catch (IOException e) {
+            fail(e);
+        }
+        waitForPebbleReady(pebbleConfig.getPebble().getListenAddress());
+    }
+
+    private static void stopPebble() {
+        if (pebbleProcess != null) {
+            pebbleProcess.destroyForcibly();
+            try {
+                pebbleProcess.waitFor(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            pebbleProcess = null;
+        }
+    }
+
     @BeforeAll
     public static void beforeAll() {
         checkPebble();
 
-        // Configure Pebble's HTTP-01 validation port to match DillyDally's HTTP server
-        PebbleConfigBean pebbleConfig = new PebbleConfigBean();
-        PebbleBean pebbleBean = new PebbleBean();
-        pebbleBean.setHttpPort(HTTP_PORT);
-        pebbleConfig.setPebble(pebbleBean);
+        // Start Pebble with normal 90-day (7776000s) default validity for initial issuance & skip-renewal tests
+        PebbleConfigBean pebbleConfig = createPebbleConfig(7_776_000L);
+        PebbleBean pebbleBean = pebbleConfig.getPebble();
 
         dirPath = setupTemporaryFiles(pebbleConfig);
         if (dirPath == null) {
@@ -146,17 +187,7 @@ public class testIntegration {
             fail("Failed to start local HTTP server for HTTP-01 challenges", e);
         }
 
-        // Launch Pebble inside the temp dir so relative cert.pem/key.pem paths resolve
-        ProcessBuilder pebbleProcBuilder = new ProcessBuilder(
-                "pebble", "-config", dirPath.resolve("pebble-conf.json").toAbsolutePath().toString())
-                .directory(dirPath.toFile())
-                .inheritIO();
-        try {
-            pebbleProcess = pebbleProcBuilder.start();
-        } catch (IOException e) {
-            fail(e);
-        }
-        waitForPebbleReady(pebbleBean.getListenAddress());
+        startPebble(pebbleConfig);
     }
 
     @Test
@@ -200,17 +231,34 @@ public class testIntegration {
     @Test
     @Order(3)
     public void testRenewalAndKeyRotation() {
-        assertNotNull(certGetter, "Initial issuance test must run first");
-        assertNotNull(initialCert, "Initial certificate must exist");
+        // Restart Pebble with a short 6-second validityPeriod so its ARI suggestedWindow falls within seconds
+        startPebble(createPebbleConfig(6L));
 
-        // Raise renewal threshold past Pebble's 90-day validity period to force CertUtils.isCertExpired -> true
-        conf.getSslCertificateConf().setRenewalThresholdInDays(100);
+        // Disable local expiry threshold so renewal is driven purely by Pebble's ARI suggestedWindow
+        conf.getSslCertificateConf().setRenewalThresholdInDays(0);
 
-        // Re-create getter via factory with the existing ACME account key and issued cert/key
+        CertificateGetterInterface shortGetter = new CertificateGetterFactory()
+                .ofConf(conf)
+                .get();
+        Pair<KeyPair, X509Certificate[]> shortCert = shortGetter.getCert();
+        assertNotNull(shortCert);
+        assertNotNull(shortCert.getLeft());
+        assertNotNull(shortCert.getRight());
+        assertTrue(shortCert.getRight().length > 0);
+
+        // Wait ~4.5s so now enters Pebble's ARI suggestedWindow (around 2/3 of the 6s validity period)
+        try {
+            Thread.sleep(Duration.ofMillis(4500));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            fail("Interrupted while waiting for ARI renewal window", e);
+        }
+
+        // Re-create getter via factory with the existing ACME account key and short-lived cert/key
         CertificateGetterInterface renewalGetter = new CertificateGetterFactory()
                 .ofConf(conf)
-                .withACMEKeyPair(certGetter.getACMEKeyPair())
-                .withCertificate(initialCert.getLeft(), initialCert.getRight())
+                .withACMEKeyPair(shortGetter.getACMEKeyPair())
+                .withCertificate(shortCert.getLeft(), shortCert.getRight())
                 .get();
 
         Pair<KeyPair, X509Certificate[]> renewedCert = renewalGetter.getCert();
@@ -221,10 +269,10 @@ public class testIntegration {
         assertTrue(renewedCert.getRight().length > 0, "Renewed certificate chain should not be empty");
 
         // Verify SSL key rotation occurred and the new leaf cert matches the new keypair
-        assertNotEquals(initialCert.getLeft().getPublic(), renewedCert.getLeft().getPublic(),
+        assertNotEquals(shortCert.getLeft().getPublic(), renewedCert.getLeft().getPublic(),
                 "SSL KeyPair should be rotated on renewal");
 
-        X509Certificate oldLeaf = initialCert.getRight()[0];
+        X509Certificate oldLeaf = shortCert.getRight()[0];
         X509Certificate newLeaf = renewedCert.getRight()[0];
         assertNotEquals(oldLeaf.getSerialNumber(), newLeaf.getSerialNumber(),
                 "Renewed certificate should have a new serial number");
@@ -239,15 +287,7 @@ public class testIntegration {
             httpServer.stop(0);
             httpServer = null;
         }
-        if (pebbleProcess != null) {
-            pebbleProcess.destroyForcibly();
-            try {
-                pebbleProcess.waitFor(5, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-            pebbleProcess = null;
-        }
+        stopPebble();
         if (dirPath != null) {
             // Delete children before parent directories
             try (var stream = Files.walk(dirPath)) {
