@@ -48,9 +48,9 @@ public class CheckRenewalState implements CertificateGetterState {
                 renewalInfo = JSONObject.fromJson(res.body(), RenewalInfoResponse.class);
                 SuggestedWindowBean suggestedWindow = renewalInfo.getSuggestedWindow();
                 LocalDateTime notBefore = LocalDateTime
-                        .from(DateTimeFormatter.ISO_DATE_TIME.parse(suggestedWindow.getNotBefore()));
+                        .from(DateTimeFormatter.ISO_DATE_TIME.parse(suggestedWindow.getStart()));
                 LocalDateTime notAfter = LocalDateTime
-                        .from(DateTimeFormatter.ISO_DATE_TIME.parse(suggestedWindow.getNotAfter()));
+                        .from(DateTimeFormatter.ISO_DATE_TIME.parse(suggestedWindow.getEnd()));
                 if (notBefore.isBefore(LocalDateTime.now())) {
                     // return a ARI-supporting renewal state
                     ctx.setOrderExpiry(LocalDateTime.MIN);
