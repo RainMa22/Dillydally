@@ -20,6 +20,7 @@ import com.sun.net.httpserver.HttpsServer;
 import me.rainma22.dillydally.conf.ConfBean;
 import me.rainma22.dillydally.handler.FileHandler;
 import me.rainma22.dillydally.sslcert.challengecompletion.ChallengeCompletors;
+import me.rainma22.dillydally.util.RetryUtils;
 
 public class Server {
 
@@ -60,6 +61,7 @@ public class Server {
             DillyDally dd = new DillyDally(config);
             HttpServer http = dd.createHttp();
             var handlerLayout = config.getHandlerLayout();
+            RetryUtils.setRetryPolicies(config.getSslCertificateConf().getnPollingRetries());
             if (config.isDoHttps()) {
                 ChallengeCompletors.setHttpServer(http);
                 // TODO: pending removal after removal of File-based HTTP-01 completor

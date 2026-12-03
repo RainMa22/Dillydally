@@ -43,8 +43,7 @@ public class ConfBean extends Bean {
     private SSLCertificateConfBean sslCertificateConf = new SSLCertificateConfBean();
 
     private List<String> domains = List.of(
-            "localhost",
-            "127.0.0.1");
+            "localhost");
 
     public int getHttpPort() {
         return httpPort;

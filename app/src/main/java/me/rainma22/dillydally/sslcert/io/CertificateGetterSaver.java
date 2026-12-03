@@ -12,7 +12,7 @@ import org.bouncycastle.openssl.jcajce.JcaPEMWriter;
 import org.bouncycastle.openssl.jcajce.JcePEMEncryptorBuilder;
 
 import me.rainma22.dillydally.conf.ConfBean;
-import me.rainma22.dillydally.sslcert.certificategetter.CertificateGetter;
+import me.rainma22.dillydally.sslcert.certificategetter.CertificateGetterInterface;
 
 public class CertificateGetterSaver {
     private ConfBean conf;
@@ -23,20 +23,24 @@ public class CertificateGetterSaver {
         this.conf = conf;
     }
 
-    public void SaveToFile(CertificateGetter cg) throws IOException {
-        var acmeKeyPair = cg.getKeyPair();
+    public void SaveToFile(CertificateGetterInterface cg) throws IOException {
+        var acmeKeyPair = cg.getACMEKeyPair();
         var sslConf = conf.getSslCertificateConf();
         Path acmeKeyPath = Path.of(sslConf.getPathToACMEPEM());
-        LOGGER.info("Saving to Certificate getter to file {}", acmeKeyPath);
-        Files.createDirectories(acmeKeyPath.getParent());
-        try (var sslKeyOut = new JcaPEMWriter(new FileWriter(acmeKeyPath.toFile()))) {
-            PEMEncryptor encryptor = new JcePEMEncryptorBuilder("AES-256-GCM")
-                    .build(sslConf.getAcmePassword().toCharArray());
-            sslKeyOut.writeObject(acmeKeyPair, encryptor);
+        if (acmeKeyPair != null) {
+            LOGGER.info("Saving acme keypair to file {}", acmeKeyPath);
+            Files.createDirectories(acmeKeyPath.getParent());
+            try (var sslKeyOut = new JcaPEMWriter(new FileWriter(acmeKeyPath.toFile()))) {
+                PEMEncryptor encryptor = new JcePEMEncryptorBuilder("AES-256-GCM")
+                        .build(sslConf.getAcmePassword().toCharArray());
+                sslKeyOut.writeObject(acmeKeyPair, encryptor);
+            }
+            LOGGER.info("Saved acme keypair to file {}", acmeKeyPath);
+        } else {
+            LOGGER.info("Skip saving acme keypair to file {} as the keypair is null", acmeKeyPath);
         }
         var keyCertPair = cg.getCert();
         new SSLSaver(conf).SaveToFile(keyCertPair.getLeft(), keyCertPair.getRight());
-        LOGGER.info("Saved to Certificate getter to file {}", acmeKeyPath);
     }
 
 }

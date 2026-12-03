@@ -52,5 +52,34 @@ application {
 
 tasks.named('test') {
     // Use JUnit Platform for unit tests.
-    useJUnitPlatform()
+    useJUnitPlatform {
+        excludeTags 'integration'
+    }
+}
+
+def pebbleBinDir = layout.buildDirectory.dir('pebble')
+
+tasks.register('installPebble', Exec) {
+    description = 'Installs the pinned Pebble ACME test server binary.'
+    group = 'verification'
+    workingDir rootProject.file('testing/pebble')
+    environment 'GOBIN', pebbleBinDir.get().asFile.absolutePath
+    commandLine 'go', 'install', 'github.com/letsencrypt/pebble/v2/cmd/pebble'
+}
+
+tasks.register('integrationTest', Test) {
+    description = 'Runs integration tests.'
+    group = 'verification'
+    dependsOn tasks.named('installPebble')
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'integration'
+    }
+    doFirst {
+        def binDir = pebbleBinDir.get().asFile.absolutePath
+        def currentPath = System.getenv('PATH') ?: ''
+        environment 'PATH', "${binDir}${File.pathSeparator}${currentPath}"
+    }
+    shouldRunAfter tasks.named('test')
 }
