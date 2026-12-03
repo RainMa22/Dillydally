@@ -57,6 +57,11 @@ Exercises the full ACME issuance and ARI renewal lifecycle against a local Pebbl
 ./gradlew integrationTest
 ```
 
+Ensure the following `localhost` ports are free before running integration tests:
+- `8082` — local HTTP-01 challenge server
+- `14000` — Pebble ACME API
+- `15000` — Pebble management API
+
 ## License
 
 See [LICENSE](./LICENSE)

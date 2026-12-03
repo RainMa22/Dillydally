@@ -11,17 +11,28 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
+import java.security.cert.CertificateEncodingException;
 import java.security.cert.X509Certificate;
-import java.time.Duration;
+import java.time.Instant;
+import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.lang3.tuple.Pair;
+import org.json.JSONObject;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.MethodOrderer;
@@ -32,6 +43,7 @@ import org.junit.jupiter.api.TestMethodOrder;
 
 import com.sun.net.httpserver.HttpServer;
 
+import me.rainma22.dillydally.builder.DillyDallyHttpClient;
 import me.rainma22.dillydally.conf.ConfBean;
 import me.rainma22.dillydally.config.PebbleConfigBean;
 import me.rainma22.dillydally.config.PebbleConfigBean.PebbleBean;
@@ -50,6 +62,7 @@ public class testIntegration {
     private static Path dirPath = null;
     private static HttpServer httpServer = null;
     private static ConfBean conf = null;
+    private static PebbleBean pebbleBean = null;
 
     // Shared across ordered tests to exercise initial issuance, skip-renewal, and renewal
     private static CertificateGetterInterface certGetter = null;
@@ -162,9 +175,9 @@ public class testIntegration {
     public static void beforeAll() {
         checkPebble();
 
-        // Start Pebble with normal 90-day (7776000s) default validity for initial issuance & skip-renewal tests
+        // Start Pebble with normal 90-day (7776000s) default validity
         PebbleConfigBean pebbleConfig = createPebbleConfig(7_776_000L);
-        PebbleBean pebbleBean = pebbleConfig.getPebble();
+        pebbleBean = pebbleConfig.getPebble();
 
         dirPath = setupTemporaryFiles(pebbleConfig);
         if (dirPath == null) {
@@ -228,37 +241,59 @@ public class testIntegration {
                 "Certificate chain should be unchanged when renewal is not needed");
     }
 
+    private static void setPebbleARIWindow(X509Certificate cert, Instant start, Instant end) {
+        try {
+            String pem = "-----BEGIN CERTIFICATE-----\n"
+                    + Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.UTF_8))
+                            .encodeToString(cert.getEncoded())
+                    + "\n-----END CERTIFICATE-----\n";
+
+            String ariJson = new JSONObject()
+                    .put("suggestedWindow", new JSONObject()
+                            .put("start", DateTimeFormatter.ISO_INSTANT.format(start))
+                            .put("end", DateTimeFormatter.ISO_INSTANT.format(end)))
+                    .toString();
+
+            String body = new JSONObject()
+                    .put("Certificate", pem)
+                    .put("ARIResponse", ariJson)
+                    .toString();
+
+            HttpClient client = DillyDallyHttpClient.newBuilder(Optional.of(conf)).build();
+            HttpRequest req = HttpRequest.newBuilder(
+                    URI.create("https://" + pebbleBean.getManagementListenAddress() + "/set-renewal-info/"))
+                    .header("Content-Type", "application/json")
+                    .POST(BodyPublishers.ofString(body))
+                    .build();
+            HttpResponse<String> res = client.send(req, BodyHandlers.ofString());
+            assertEquals(200, res.statusCode(),
+                    "Pebble /set-renewal-info/ failed: " + res.body());
+        } catch (CertificateEncodingException | IOException | InterruptedException e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            fail("Failed to override Pebble ARI window", e);
+        }
+    }
+
     @Test
     @Order(3)
     public void testRenewalAndKeyRotation() {
-        // Restart Pebble with a short 6-second validityPeriod so its ARI suggestedWindow falls within seconds
-        startPebble(createPebbleConfig(6L));
+        assertNotNull(certGetter, "Initial issuance test must run first");
+        assertNotNull(initialCert, "Initial certificate must exist");
 
         // Disable local expiry threshold so renewal is driven purely by Pebble's ARI suggestedWindow
         conf.getSslCertificateConf().setRenewalThresholdInDays(0);
 
-        CertificateGetterInterface shortGetter = new CertificateGetterFactory()
-                .ofConf(conf)
-                .get();
-        Pair<KeyPair, X509Certificate[]> shortCert = shortGetter.getCert();
-        assertNotNull(shortCert);
-        assertNotNull(shortCert.getLeft());
-        assertNotNull(shortCert.getRight());
-        assertTrue(shortCert.getRight().length > 0);
+        // Override Pebble's ARI window for the issued cert so now falls inside [start, end]
+        Instant now = Instant.now();
+        setPebbleARIWindow(initialCert.getRight()[0], now.minusSeconds(60), now.plusSeconds(60));
 
-        // Wait ~4.5s so now enters Pebble's ARI suggestedWindow (around 2/3 of the 6s validity period)
-        try {
-            Thread.sleep(Duration.ofMillis(4500));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            fail("Interrupted while waiting for ARI renewal window", e);
-        }
-
-        // Re-create getter via factory with the existing ACME account key and short-lived cert/key
+        // Re-create getter via factory with the existing ACME account key and issued cert/key
         CertificateGetterInterface renewalGetter = new CertificateGetterFactory()
                 .ofConf(conf)
-                .withACMEKeyPair(shortGetter.getACMEKeyPair())
-                .withCertificate(shortCert.getLeft(), shortCert.getRight())
+                .withACMEKeyPair(certGetter.getACMEKeyPair())
+                .withCertificate(initialCert.getLeft(), initialCert.getRight())
                 .get();
 
         Pair<KeyPair, X509Certificate[]> renewedCert = renewalGetter.getCert();
@@ -269,10 +304,10 @@ public class testIntegration {
         assertTrue(renewedCert.getRight().length > 0, "Renewed certificate chain should not be empty");
 
         // Verify SSL key rotation occurred and the new leaf cert matches the new keypair
-        assertNotEquals(shortCert.getLeft().getPublic(), renewedCert.getLeft().getPublic(),
+        assertNotEquals(initialCert.getLeft().getPublic(), renewedCert.getLeft().getPublic(),
                 "SSL KeyPair should be rotated on renewal");
 
-        X509Certificate oldLeaf = shortCert.getRight()[0];
+        X509Certificate oldLeaf = initialCert.getRight()[0];
         X509Certificate newLeaf = renewedCert.getRight()[0];
         assertNotEquals(oldLeaf.getSerialNumber(), newLeaf.getSerialNumber(),
                 "Renewed certificate should have a new serial number");
