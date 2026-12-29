@@ -4,6 +4,7 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
@@ -11,8 +12,13 @@ import java.util.function.Function;
 import com.sun.net.httpserver.HttpHandler;
 
 public class HandlerRegisty {
+    @SuppressWarnings("unchecked")
     final Map<String, Function<Map<String, Object>, ? extends HttpHandler>> registeredHandlerConstructors = new HashMap<>(
-            Map.of("FileHandler", (m) -> new FileHandler(Path.of(String.valueOf(m.get("directoryPath")))),
+            Map.of("FileHandler", (m) -> {
+                List<String> excludes = (List<String>) m.get("excludes");
+                return new FileHandler(Path.of(String.valueOf(m.get("directoryPath"))),
+                        excludes != null ? excludes : List.of());
+            },
                     "PathRedirect", (m) -> {
                         try {
                             return new PathRedirectHandler(URI.create(String.valueOf(
