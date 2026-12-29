@@ -43,6 +43,7 @@ public class DillyDally {
     });
     private ConfBean conf;
     private CertificateGetterLoader certGetterLoader;
+    private CertificateGetterInterface certGetter = null;
 
     public DillyDally(ConfBean conf) {
         this.conf = conf;
@@ -54,7 +55,7 @@ public class DillyDally {
         LOGGER.info("loading keyStore");
         KeyStore ks = KeyStore.getInstance(KeyStore.getDefaultType());
         ks.load(null, new char[0]);
-        CertificateGetterInterface certGetter = certGetterLoader.loadCertGetter();
+        certGetter = certGetterLoader.loadCertGetter();
         var finalState = certGetter.getCert();
         var kp = finalState.getLeft();
         LOGGER.info("kp: " + kp.toString());
@@ -118,4 +119,12 @@ public class DillyDally {
         LOGGER.info("Https Server Created");
         return server;
     }
+
+    public boolean shouldRenew() {
+        if (certGetter == null) {
+            certGetter = certGetterLoader.loadCertGetter();
+        }
+        return certGetter.shouldRenew();
+    }
+
 }

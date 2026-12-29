@@ -28,6 +28,7 @@ import org.bouncycastle.operator.OperatorCreationException;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 
 import me.rainma22.dillydally.conf.ConfBean;
+import me.rainma22.dillydally.util.CertUtils;
 
 /**
  * SelfSignCertificateGetter
@@ -54,8 +55,18 @@ public class SelfSignCertificateGetter implements CertificateGetterInterface {
     }
 
     @Override
+    public boolean shouldRenew() {
+        if (cert != null && sslKeyPair != null && !CertUtils.isCertExpired(cert, conf)) {
+            return false;
+        }
+        return true;
+    }
+
+    @Override
     public Pair<KeyPair, X509Certificate[]> getCert() {
-        if (sslKeyPair != null && cert != null) {
+        if (!shouldRenew()) {
+            logger.info("renewal not needed");
+            logger.info("returning stored sslkey and certs");
             return Pair.of(sslKeyPair, cert);
         }
         try {

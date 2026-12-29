@@ -6,10 +6,17 @@ package me.rainma22.dillydally;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyManagementException;
+import java.security.KeyStoreException;
+import java.security.NoSuchAlgorithmException;
+import java.security.UnrecoverableKeyException;
+import java.security.cert.CertificateException;
 import java.time.Duration;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -21,13 +28,14 @@ import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsServer;
 
 import me.rainma22.dillydally.conf.ConfBean;
+import me.rainma22.dillydally.exceptions.DillyDallyRuntimeException;
 import me.rainma22.dillydally.handler.FileHandler;
 import me.rainma22.dillydally.sslcert.challengecompletion.ChallengeCompletors;
 import me.rainma22.dillydally.util.RetryUtils;
 
 public class Server {
 
-    private static final Logger LOGGER = LogManager.getLogger();
+    private static final Logger logger = LogManager.getLogger();
 
     private static final Path configDirPath = Path.of("config");
     private static final Path configJson = configDirPath.resolve("config.json");
@@ -73,11 +81,11 @@ public class Server {
                 http.createContext("/", handler);
                 http.start();
                 // END TODO: pending removal after removal of File-based HTTP-01 completor
-
                 HttpsServer https = dd.createHttps();
                 // TODO: pending removal after removal of File-based HTTP-01 completor
                 http.stop(0);
                 http = dd.createHttp();
+
                 // END TODO: pending removal after removal of File-based HTTP-01 completor
                 for (var e : httpHandlerLayout.entrySet()) {
                     http.createContext(e.getKey(), e.getValue());
@@ -87,21 +95,71 @@ public class Server {
                 }
                 http.start();
                 https.start();
-                LOGGER.always().log("Http Server Started at http://" + "0.0.0.0:" + config.getHttpPort());
-                LOGGER.always().log("Https Server Started at https://" + "0.0.0.0:" + config.getHttpsPort());
+
+                AtomicReference<HttpServer> httpRef = new AtomicReference<>(http);
+                AtomicReference<HttpsServer> httpsRef = new AtomicReference<>(https);
+                AtomicBoolean reloadFailed = new AtomicBoolean(false);
+                logger.always().log("Http Server Started at http://" + "0.0.0.0:" + config.getHttpPort());
+                logger.always().log("Https Server Started at https://" + "0.0.0.0:" + config.getHttpsPort());
                 Executors.newScheduledThreadPool(1).scheduleWithFixedDelay(() -> {
-                    // http.stop(0);
-                    // http = dd.createHttp();
+                    HttpServer tempHttp = null;
+                    boolean httpStopped = false;
+                    try {
+                        if (dd.shouldRenew() || reloadFailed.get()) {
+                            httpRef.get().stop(0);
+                            httpStopped = true;
+                            tempHttp = dd.createHttp();
+                            ChallengeCompletors.setHttpServer(tempHttp);
+                            HttpHandler handler2 = new FileHandler(
+                                    Path.of(config.getSslCertificateConf().getPathToWebRootDir()));
+                            tempHttp.createContext("/", handler2);
+                            tempHttp.start();
+
+                            httpsRef.get().stop(0);
+                            HttpsServer newHttps = dd.createHttps();
+                            tempHttp.stop(0);
+                            for (var e : httpsHandlerLayout.entrySet()) {
+                                newHttps.createContext(e.getKey(), e.getValue());
+                            }
+                            newHttps.start();
+                            httpsRef.set(newHttps);
+                            reloadFailed.set(false);
+                            logger.info("https server refreshed and restarted");
+                        }
+                    } catch (UnrecoverableKeyException | KeyManagementException | NoSuchAlgorithmException
+                            | CertificateException | KeyStoreException | IOException | RuntimeException e1) {
+                        logger.error("failed to restart Https server", e1);
+                        reloadFailed.set(true);
+                    } finally {
+                        if (httpStopped) {
+                            try {
+                                try {
+                                    if (tempHttp != null)
+                                        tempHttp.stop(0);
+                                } catch (Exception e) {
+                                    // ignored
+                                }
+                                tempHttp = dd.createHttp();
+                                for (var e : httpHandlerLayout.entrySet()) {
+                                    tempHttp.createContext(e.getKey(), e.getValue());
+                                }
+                                tempHttp.start();
+                                httpRef.set(tempHttp);
+                            } catch (IOException e) {
+                                logger.error("Unexpected error when restarting http server", e);
+                            }
+                        }
+                    }
                 }, 1l, 1l, TimeUnit.DAYS);
             } else {
                 for (var e : httpHandlerLayout.entrySet()) {
                     http.createContext(e.getKey(), e.getValue());
                 }
                 http.start();
-                LOGGER.always().log("Http Server Started at http://" + "0.0.0.0:" + config.getHttpPort());
+                logger.always().log("Http Server Started at http://" + "0.0.0.0:" + config.getHttpPort());
             }
         } catch (IOException ie) {
-            LOGGER.error(ie);
+            logger.error(ie);
             return;
         }
 

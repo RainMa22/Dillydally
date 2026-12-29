@@ -85,7 +85,7 @@ class ACMECertificateGetter implements CertificateGetterInterface {
         private FailableSupplier<ACMEOrder, DillyDallyException> refreshOrderAndWaitRetry(ACMEAccount account,
                         AtomicReference<ACMEOrder> order, String statusToCheck) {
                 return () -> {
-                        if(statusToCheck.equals(order.get().status())){
+                        if (statusToCheck.equals(order.get().status())) {
                                 logger.info("order already {}, returning", statusToCheck);
                                 return order.get();
                         }
@@ -205,38 +205,48 @@ class ACMECertificateGetter implements CertificateGetterInterface {
                 return order.get();
         }
 
-        @Override
-        public Pair<KeyPair, X509Certificate[]> getCert() {
-                boolean offline = false;
+        private void loadAcmeclient() {
                 try {
                         acmeClient = withRetries(() -> acmeClient != null ? acmeClient
                                         : ACMEClient.from(URI.create(conf.getServerUrl()), conf),
                                         DillyDallyException.class);
                 } catch (DillyDallyException e) {
-                        logger.warn("Failed to contact server");
-                        logger.warn("Offine mode is ON");
-                        logger.warn(e);
-                        offline = true;
+                        logger.warn("Failed to contact server", e);
                 }
+        }
+
+        @Override
+        public boolean shouldRenew() {
+                loadAcmeclient();
+                if (certs == null)
+                        return true;
+                try {
+                        return withRetries(() -> acmeClient.shouldRenew(certs),
+                                        FailedToContactServerException.class);
+                } catch (FailedToContactServerException | NullPointerException e) {
+                        logger.warn("Failed to contact server for {} retr{}",
+                                        RetryUtils.getNRetries(),
+                                        RetryUtils.getNRetries() == 1 ? "y" : "ies", e);
+                        logger.warn("manually inspecting the cert chain to see if it needs renewal.");
+                }
+                if (certs != null && !CertUtils.isCertExpired(certs, conf)) {
+                        return false;
+                }
+                return true;
+        }
+
+        @Override
+        public Pair<KeyPair, X509Certificate[]> getCert() {
+                loadAcmeclient();
+                boolean offline = acmeClient == null;
                 if (offline) {
+                        logger.warn("Offine mode is ON");
                         return Pair.of(sslKeyPair, certs);
                 } else {
                         ACMEAccount account;
                         KeyPair newKp = null;
                         try {
-                                boolean shouldRenew = false;
-                                try {
-                                        shouldRenew = certs != null &&
-                                                        withRetries(() -> acmeClient.shouldRenew(certs),
-                                                                        FailedToContactServerException.class);
-                                } catch (FailedToContactServerException e) {
-                                        logger.warn("Failed to contact server for {} retr{}",
-                                                        RetryUtils.getNRetries(),
-                                                        RetryUtils.getNRetries() == 1 ? "y" : "ies");
-                                        logger.warn(e);
-                                        logger.warn("manually inspecting the cert chain to see if it needs renewal.");
-                                }
-                                if (!shouldRenew && (certs != null && !CertUtils.isCertExpired(certs, conf))) {
+                                if (!shouldRenew()) {
                                         logger.info("renewal not needed");
                                         logger.info("returning stored sslkey and certs");
                                         return Pair.of(sslKeyPair, certs);
