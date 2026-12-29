@@ -99,7 +99,7 @@ public class DillyDally {
             public void configure(HttpsParameters params) {
                 try {
                     // Initialise the SSL context
-                    SSLContext c = SSLContext.getDefault();
+                    SSLContext c = ctx;
                     SSLEngine engine = sslEngineSupply.get();
                     params.setNeedClientAuth(false);
                     params.setCipherSuites(engine.getEnabledCipherSuites());

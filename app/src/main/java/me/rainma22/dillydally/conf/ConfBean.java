@@ -26,10 +26,12 @@ public class ConfBean extends Bean {
     private boolean doHttps = true;
     private int httpsPort = 443;
     private String serverUrl = SELF_SIGN;
-    private Map<String, Object> layoutScheme = HandlerLayoutLoader.DEFAULT_LAYOUT;
+    private Map<String, Object> http = HandlerLayoutLoader.DEFAULT_LAYOUT;
+    private Map<String, Object> https = HandlerLayoutLoader.DEFAULT_LAYOUT;
     private Map<String, List<String>> extensionNamespaces = Map.of("default", List.of());
     private List<String> enabledExtensions = List.of();
     private ExtensionLoader _extensionLoader = null;
+    private HandlerLayoutLoader _layoutLoader = null;
     private List<String> extraCaCerts = List.of();
 
     public String getServerUrl() {
@@ -85,29 +87,50 @@ public class ConfBean extends Bean {
         this.doHttps = doHttps;
     }
 
-    public Map<String, Object> getLayoutScheme() {
-        return layoutScheme;
+    public Map<String, Object> getHttp() {
+        return http;
     }
 
-    public void setLayoutScheme(Map<String, Object> layout) {
-        this.layoutScheme = layout;
+    public void setHttp(Map<String, Object> http) {
+        this.http = http;
+    }
+
+    public Map<String, Object> getHttps() {
+        return https;
+    }
+
+    public void setHttps(Map<String, Object> https) {
+        this.https = https;
     }
 
     @JSONPropertyIgnore
-    public Map<String, HttpHandler> getHandlerLayout() throws InvalidLayoutException {
-        HandlerRegisty registy = new HandlerRegisty();
-        var extensionLoader = getExtensionLoader();
-        int nLoaded = 0;
-        for (String extensionName : enabledExtensions) {
-            try {
-                extensionLoader.load(extensionName, registy);
-                nLoaded++;
-            } catch (ClassNotFoundException | InvalidExtensionException | InvalidNamespaceException e) {
-                LOGGER.error("Error when loading " + extensionName + ": ", e);
+    private HandlerLayoutLoader getLayoutLoader() {
+        if (_layoutLoader == null) {
+            HandlerRegisty registy = new HandlerRegisty();
+            var extensionLoader = getExtensionLoader();
+            int nLoaded = 0;
+            for (String extensionName : enabledExtensions) {
+                try {
+                    extensionLoader.load(extensionName, registy);
+                    nLoaded++;
+                } catch (ClassNotFoundException | InvalidExtensionException | InvalidNamespaceException e) {
+                    LOGGER.error("Error when loading " + extensionName + ": ", e);
+                }
             }
+            LOGGER.info("Loaded {} out of {} requested extensions.", nLoaded, enabledExtensions.size());
+            _layoutLoader = new HandlerLayoutLoader(registy);
         }
-        LOGGER.info("Loaded {} out of {} requested extensions.", nLoaded, enabledExtensions.size());
-        return new HandlerLayoutLoader(registy).fromJson(new JSONObject(layoutScheme));
+        return _layoutLoader;
+    }
+
+    @JSONPropertyIgnore
+    public Map<String, HttpHandler> getHttpHandlerLayout() throws InvalidLayoutException {
+        return getLayoutLoader().fromJson(new JSONObject(http));
+    }
+
+    @JSONPropertyIgnore
+    public Map<String, HttpHandler> getHttpsHandlerLayout() throws InvalidLayoutException {
+        return getLayoutLoader().fromJson(new JSONObject(https));
     }
 
     public static String getSelfSign() {
@@ -128,6 +151,7 @@ public class ConfBean extends Bean {
             }
         }
         _extensionLoader = null;
+        _layoutLoader = null;
     }
 
     @JSONPropertyIgnore
@@ -144,6 +168,7 @@ public class ConfBean extends Bean {
 
     public void setEnabledExtensions(List<String> enabledExtensions) {
         this.enabledExtensions = enabledExtensions;
+        _layoutLoader = null;
     }
 
     public List<String> getExtraCaCerts() {

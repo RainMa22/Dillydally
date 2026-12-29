@@ -1,5 +1,7 @@
 package me.rainma22.dillydally.conf;
 
+import java.util.List;
+
 import me.rainma22.dillydally.abstracts.Bean;
 
 /**
@@ -7,6 +9,7 @@ import me.rainma22.dillydally.abstracts.Bean;
  */
 public class FileHandlerConfBean extends Bean {
     private String directoryPath = ".";
+    private List<String> excludes = List.of();
 
     public String getDirectoryPath() {
         return directoryPath;
@@ -16,4 +19,11 @@ public class FileHandlerConfBean extends Bean {
         this.directoryPath = directoryPath;
     }
 
+    public List<String> getExcludes() {
+        return excludes;
+    }
+
+    public void setExcludes(List<String> excludes) {
+        this.excludes = excludes;
+    }
 }
