@@ -7,7 +7,7 @@ A configurable HTTP/HTTPS server with automatic SSL certificate renewal and a pl
 - **HTTP/HTTPS serving** — virtual-thread-per-task executor for high concurrency
 - **Automatic SSL** — self-signed or ACME (Let's Encrypt) certificates with renewal
 - **Configurable handler layout** — assign handlers to URL paths via JSON
-- **Built-in handlers** — static file serving, path redirect, protocol redirect
+- **Built-in handlers** — static file serving, client-side rendering (SPA), path redirect, protocol redirect
 - **Extensible** — load custom handlers from external JARs at runtime
 
 ## Quick Start
