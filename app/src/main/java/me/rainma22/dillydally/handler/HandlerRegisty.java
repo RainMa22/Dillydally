@@ -39,6 +39,13 @@ public class HandlerRegisty {
                         } catch (Exception e) {
                             throw new RuntimeException(e);
                         }
+                    },
+                    "ClientSideHandler", (m) -> {
+                        Object filePath = m.get("filePath");
+                        if (filePath == null) {
+                            throw new IllegalArgumentException("ClientSideHandler requires 'filePath'");
+                        }
+                        return new ClientSideHandler(Path.of(String.valueOf(filePath)));
                     }));
 
     public void register(Class<? extends HttpHandler> clazz,

@@ -112,7 +112,7 @@ public class FileHandler implements HttpHandler {
                     .forEach(pair -> entryFormatter.format("<li><a href=%s>%s</a></li>",
                             URLEncoder.encode(pair.getLeft(), StandardCharsets.UTF_8),
                             pair.getRight()));
-
+            
             doc.append("</ul></body></html>");
             byte[] res = doc.toString()
                     .getBytes(StandardCharsets.UTF_8);

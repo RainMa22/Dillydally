@@ -7,6 +7,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -86,6 +89,10 @@ public class Server {
                 https.start();
                 LOGGER.always().log("Http Server Started at http://" + "0.0.0.0:" + config.getHttpPort());
                 LOGGER.always().log("Https Server Started at https://" + "0.0.0.0:" + config.getHttpsPort());
+                Executors.newScheduledThreadPool(1).scheduleWithFixedDelay(() -> {
+                    // http.stop(0);
+                    // http = dd.createHttp();
+                }, 1l, 1l, TimeUnit.DAYS);
             } else {
                 for (var e : httpHandlerLayout.entrySet()) {
                     http.createContext(e.getKey(), e.getValue());
