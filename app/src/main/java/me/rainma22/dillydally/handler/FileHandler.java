@@ -122,9 +122,15 @@ public class FileHandler implements HttpHandler {
 
     @Override
     public void handle(HttpExchange exch) throws IOException {
-        Path path = fileDir
-                .resolve(Path.of(".", URLDecoder.decode(exch.getRequestURI().getPath(), StandardCharsets.UTF_8)
-                        .replaceFirst("/", "")));
+        String contextPath = exch.getHttpContext().getPath();
+        String requestPath = URLDecoder.decode(exch.getRequestURI().getPath(), StandardCharsets.UTF_8);
+        String relativePath = requestPath.startsWith(contextPath)
+                ? requestPath.substring(contextPath.length())
+                : requestPath;
+        while (relativePath.startsWith("/")) {
+            relativePath = relativePath.substring(1);
+        }
+        Path path = fileDir.resolve(relativePath).normalize();
         String fileName = "%s %s".formatted(path, fileDir);
         try {
             Path realRoot = fileDir.toRealPath();
