@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 
+import org.apache.commons.lang3.tuple.Pair;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -106,11 +107,11 @@ public class FileHandler implements HttpHandler {
                         String pathString = path.toAbsolutePath().relativize(p.toAbsolutePath())
                                 .toString();
                         boolean isFolder = Files.isDirectory(p);
-                        return pathString.concat(isFolder ? "/" : "");
+                        return (Pair<String, String>) Pair.of(pathString, pathString.concat(isFolder ? "/" : ""));
                     })
-                    .forEach(s -> entryFormatter.format("<li><a href=%s>%s</a></li>",
-                            URLEncoder.encode(s, StandardCharsets.UTF_8),
-                            s));
+                    .forEach(pair -> entryFormatter.format("<li><a href=%s>%s</a></li>",
+                            URLEncoder.encode(pair.getLeft(), StandardCharsets.UTF_8),
+                            pair.getRight()));
 
             doc.append("</ul></body></html>");
             byte[] res = doc.toString()
@@ -122,7 +123,8 @@ public class FileHandler implements HttpHandler {
     @Override
     public void handle(HttpExchange exch) throws IOException {
         Path path = fileDir
-                .resolve(Path.of(".", URLDecoder.decode(exch.getRequestURI().getPath(), StandardCharsets.UTF_8).replaceFirst("/", "")));
+                .resolve(Path.of(".", URLDecoder.decode(exch.getRequestURI().getPath(), StandardCharsets.UTF_8)
+                        .replaceFirst("/", "")));
         String fileName = "%s %s".formatted(path, fileDir);
         try {
             Path realRoot = fileDir.toRealPath();
