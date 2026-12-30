@@ -9,17 +9,17 @@ import org.json.JSONObject;
 import com.sun.net.httpserver.HttpHandler;
 
 import me.rainma22.dillydally.exceptions.InvalidLayoutException;
-import me.rainma22.dillydally.handler.HandlerRegisty;
+import me.rainma22.dillydally.handler.HandlerRegistry;
 
 public final class HandlerLayoutLoader {
-    private final HandlerRegisty registy;
+    private final HandlerRegistry registry;
 
     public HandlerLayoutLoader() {
-        this(new HandlerRegisty());
+        this(new HandlerRegistry());
     }
 
-    public HandlerLayoutLoader(HandlerRegisty registy) {
-        this.registy = registy;
+    public HandlerLayoutLoader(HandlerRegistry registry) {
+        this.registry = registry;
     }
 
     public static final Map<String, Object> DEFAULT_LAYOUT = Map.of(
@@ -34,7 +34,7 @@ public final class HandlerLayoutLoader {
                         "You cannot have more than 1 handler for any endpoint, " +
                                 "including '" + k + "'!");
             for (String handlerName : handlerCall.keySet()) {
-                HttpHandler handler = registy.getConstructorOf(handlerName)
+                HttpHandler handler = registry.getConstructorOf(handlerName)
                         .orElseThrow()
                         .apply(handlerCall.getJSONObject(handlerName).toMap());
                 outMap.put(k, handler);

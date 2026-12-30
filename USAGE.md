@@ -135,7 +135,7 @@ When a request arrives, DillyDally matches the request URI against the registere
 
 1. `Server.main()` reads `config.json` and deserializes it into a `ConfBean`.
 2. `ConfBean.getHttpHandlerLayout()` / `ConfBean.getHttpsHandlerLayout()` delegate to `HandlerLayoutLoader.fromJson()`.
-3. `HandlerLayoutLoader` iterates the JSON keys, looks up each handler name in the `HandlerRegisty`, calls its constructor function with the kwargs map, and builds a `Map<String, HttpHandler>`.
+3. `HandlerLayoutLoader` iterates the JSON keys, looks up each handler name in the `HandlerRegistry`, calls its constructor function with the kwargs map, and builds a `Map<String, HttpHandler>`.
 4. The server creates a context for each entry: `http.createContext(path, handler)` and `https.createContext(path, handler)`. -->
 
 ---
@@ -290,10 +290,10 @@ or with Maven Configuration:
 <!-- ... -->
 ```
 
-You will need to implement `me.rainma22.abstracts.DillyDallyExtension` which puts your handler logic into the `HandlerRegistry`
+You will need to implement `me.rainma22.dillydally.abstracts.DillyDallyExtension` which puts your handler logic into the `HandlerRegistry`
 ```Java
 // ...
-import me.rainma22.abstracts.DillyDallyExtension;
+import me.rainma22.dillydally.abstracts.DillyDallyExtension;
 public class myExtension implements DillyDallyExtension{
   public void onLoad(HandlerRegistry hr){
     hr.register(MyHandler.class, (kwargs) -> {

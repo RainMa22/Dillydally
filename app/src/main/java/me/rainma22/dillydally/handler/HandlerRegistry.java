@@ -11,7 +11,7 @@ import java.util.function.Function;
 
 import com.sun.net.httpserver.HttpHandler;
 
-public class HandlerRegisty {
+public class HandlerRegistry {
     @SuppressWarnings("unchecked")
     final Map<String, Function<Map<String, Object>, ? extends HttpHandler>> registeredHandlerConstructors = new HashMap<>(
             Map.of("FileHandler", (m) -> {

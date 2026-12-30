@@ -14,7 +14,7 @@ import me.rainma22.dillydally.abstracts.Bean;
 import me.rainma22.dillydally.exceptions.InvalidExtensionException;
 import me.rainma22.dillydally.exceptions.InvalidLayoutException;
 import me.rainma22.dillydally.exceptions.InvalidNamespaceException;
-import me.rainma22.dillydally.handler.HandlerRegisty;
+import me.rainma22.dillydally.handler.HandlerRegistry;
 
 /**
  *
@@ -106,19 +106,19 @@ public class ConfBean extends Bean {
     @JSONPropertyIgnore
     private HandlerLayoutLoader getLayoutLoader() {
         if (_layoutLoader == null) {
-            HandlerRegisty registy = new HandlerRegisty();
+            HandlerRegistry registry = new HandlerRegistry();
             var extensionLoader = getExtensionLoader();
             int nLoaded = 0;
             for (String extensionName : enabledExtensions) {
                 try {
-                    extensionLoader.load(extensionName, registy);
+                    extensionLoader.load(extensionName, registry);
                     nLoaded++;
                 } catch (ClassNotFoundException | InvalidExtensionException | InvalidNamespaceException e) {
                     LOGGER.error("Error when loading " + extensionName + ": ", e);
                 }
             }
             LOGGER.info("Loaded {} out of {} requested extensions.", nLoaded, enabledExtensions.size());
-            _layoutLoader = new HandlerLayoutLoader(registy);
+            _layoutLoader = new HandlerLayoutLoader(registry);
         }
         return _layoutLoader;
     }

@@ -18,7 +18,7 @@ import org.apache.logging.log4j.Logger;
 import me.rainma22.dillydally.abstracts.DillyDallyExtension;
 import me.rainma22.dillydally.exceptions.InvalidExtensionException;
 import me.rainma22.dillydally.exceptions.InvalidNamespaceException;
-import me.rainma22.dillydally.handler.HandlerRegisty;
+import me.rainma22.dillydally.handler.HandlerRegistry;
 
 public class ExtensionLoader implements AutoCloseable {
     private Logger LOGGER = LogManager.getLogger();
@@ -47,7 +47,7 @@ public class ExtensionLoader implements AutoCloseable {
         }
     }
 
-    public void load(String className, HandlerRegisty hr)
+    public void load(String className, HandlerRegistry hr)
             throws ClassNotFoundException, InvalidExtensionException, InvalidNamespaceException {
         String namespace = "default";
         int split = className.lastIndexOf("_");
