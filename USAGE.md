@@ -54,8 +54,7 @@ Dillydally is a lightweight HTTP/HTTPS server with a pluggable handler system. Y
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `type` | `string` | `"handler"` | `"handler"` denotes a handler based HTTP-01 challenge completion strategy <br> (deprecated) `"file"` denotes a filed-based HTTP-01 challenge completion strategy|
-| `pathToWebRootDir` | `string` | `"res/static"` | (deprecated) if `type` is `file`, Web root for ACME HTTP-01 challenges(to write `.well-known/acme-challenges`). |
+| `type` | `string` | `"handler"` | `"handler"` denotes a handler-based HTTP-01 challenge completion strategy (`"file"` was removed in `0.1.1` and throws `UnsupportedCompletorTypeException`) |
 | `pathToACMEPEM` | `string` | `"config/acme.pem"` | Path to save/load ACME account key PEM |
 | `pathToSSLKeyPEM` | `string` | `"config/key.pem"` | Path to save/load TLS private key PEM |
 | `pathToSSLCertPEM` | `string` | `"config/cert.pem"` | Path to save/load TLS certificate PEM |
@@ -386,7 +385,6 @@ Once the configuration is complete, you should be able to see your handler at wo
   },
   "sslCertificateConf": {
     "type": "self-sign",
-    "pathToWebRootDir": "res/static",
     "nPollingRetries": 10,
     "pathToACMEPEM": "config/acme.pem",
     "pathToSSLKeyPEM": "config/key.pem",

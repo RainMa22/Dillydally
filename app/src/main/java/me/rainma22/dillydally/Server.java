@@ -13,7 +13,6 @@ import java.security.UnrecoverableKeyException;
 import java.security.cert.CertificateException;
 import java.time.Duration;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -23,13 +22,10 @@ import org.apache.logging.log4j.Logger;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsServer;
 
 import me.rainma22.dillydally.conf.ConfBean;
-import me.rainma22.dillydally.exceptions.DillyDallyRuntimeException;
-import me.rainma22.dillydally.handler.FileHandler;
 import me.rainma22.dillydally.sslcert.challengecompletion.ChallengeCompletors;
 import me.rainma22.dillydally.util.RetryUtils;
 
@@ -76,79 +72,38 @@ public class Server {
             if (config.isDoHttps()) {
                 var httpsHandlerLayout = config.getHttpsHandlerLayout();
                 ChallengeCompletors.setHttpServer(http);
-                // TODO: pending removal after removal of File-based HTTP-01 completor
-                HttpHandler handler = new FileHandler(Path.of(config.getSslCertificateConf().getPathToWebRootDir()));
-                http.createContext("/", handler);
-                http.start();
-                // END TODO: pending removal after removal of File-based HTTP-01 completor
-                HttpsServer https = dd.createHttps();
-                // TODO: pending removal after removal of File-based HTTP-01 completor
-                http.stop(0);
-                http = dd.createHttp();
-
-                // END TODO: pending removal after removal of File-based HTTP-01 completor
                 for (var e : httpHandlerLayout.entrySet()) {
                     http.createContext(e.getKey(), e.getValue());
                 }
+                http.start();
+
+                HttpsServer https = dd.createHttps();
                 for (var e : httpsHandlerLayout.entrySet()) {
                     https.createContext(e.getKey(), e.getValue());
                 }
-                http.start();
                 https.start();
 
-                AtomicReference<HttpServer> httpRef = new AtomicReference<>(http);
                 AtomicReference<HttpsServer> httpsRef = new AtomicReference<>(https);
                 AtomicBoolean reloadFailed = new AtomicBoolean(false);
                 logger.always().log("Http Server Started at http://" + "0.0.0.0:" + config.getHttpPort());
                 logger.always().log("Https Server Started at https://" + "0.0.0.0:" + config.getHttpsPort());
                 Executors.newScheduledThreadPool(1).scheduleWithFixedDelay(() -> {
-                    HttpServer tempHttp = null;
-                    boolean httpStopped = false;
                     try {
                         if (dd.shouldRenew() || reloadFailed.get()) {
-                            httpRef.get().stop(0);
-                            httpStopped = true;
-                            tempHttp = dd.createHttp();
-                            ChallengeCompletors.setHttpServer(tempHttp);
-                            HttpHandler handler2 = new FileHandler(
-                                    Path.of(config.getSslCertificateConf().getPathToWebRootDir()));
-                            tempHttp.createContext("/", handler2);
-                            tempHttp.start();
-
                             httpsRef.get().stop(0);
                             HttpsServer newHttps = dd.createHttps();
-                            tempHttp.stop(0);
                             for (var e : httpsHandlerLayout.entrySet()) {
                                 newHttps.createContext(e.getKey(), e.getValue());
                             }
                             newHttps.start();
-                            httpsRef.set(newHttps);
                             reloadFailed.set(false);
                             logger.info("https server refreshed and restarted");
+                            httpsRef.set(newHttps);
                         }
                     } catch (UnrecoverableKeyException | KeyManagementException | NoSuchAlgorithmException
                             | CertificateException | KeyStoreException | IOException | RuntimeException e1) {
                         logger.error("failed to restart Https server", e1);
                         reloadFailed.set(true);
-                    } finally {
-                        if (httpStopped) {
-                            try {
-                                try {
-                                    if (tempHttp != null)
-                                        tempHttp.stop(0);
-                                } catch (Exception e) {
-                                    // ignored
-                                }
-                                tempHttp = dd.createHttp();
-                                for (var e : httpHandlerLayout.entrySet()) {
-                                    tempHttp.createContext(e.getKey(), e.getValue());
-                                }
-                                tempHttp.start();
-                                httpRef.set(tempHttp);
-                            } catch (IOException e) {
-                                logger.error("Unexpected error when restarting http server", e);
-                            }
-                        }
                     }
                 }, 1l, 1l, TimeUnit.DAYS);
             } else {
