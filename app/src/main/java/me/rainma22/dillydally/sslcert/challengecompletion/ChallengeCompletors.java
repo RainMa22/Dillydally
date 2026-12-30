@@ -27,7 +27,8 @@ public class ChallengeCompletors {
         SSLCertificateConfBean httpChallengeConfBean = conf.getSslCertificateConf();
         switch (httpChallengeConfBean.getType().toLowerCase()) {
             case "file":
-                return fileBased(httpChallengeConfBean);
+                throw new UnsupportedCompletorTypeException(
+                        "No longer supported, removed since 0.1.1 (last implemented: unversioned)");
             case "handler":
                 try {
                     return HandlerBased();
@@ -46,11 +47,6 @@ public class ChallengeCompletors {
             throw new ServerNotSetException("Cannot bind a handler to an undefined server");
         }
         return new HandlerBasedCompletor(httpServer);
-    }
-
-    @Deprecated
-    public static FileBasedCompletor fileBased(SSLCertificateConfBean httpChallengeConfBean) {
-        return new FileBasedCompletor(httpChallengeConfBean);
     }
 }
 

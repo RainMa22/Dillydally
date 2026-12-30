@@ -7,7 +7,6 @@ import me.rainma22.dillydally.abstracts.Bean;
 public class SSLCertificateConfBean extends Bean {
     private static final RandomStringUtils random = RandomStringUtils.secureStrong();
     private String type = "handler";
-    private String pathToWebRootDir = "res/static";
     private int nPollingRetries = 10;
     private String pathToACMEPEM = "config/acme.pem";
     private String pathToSSLKeyPEM = "config/key.pem";
@@ -24,15 +23,7 @@ public class SSLCertificateConfBean extends Bean {
     public void setType(String type) {
         this.type = type;
     }
-
-    public String getPathToWebRootDir() {
-        return pathToWebRootDir;
-    }
-
-    public void setPathToWebRootDir(String pathToWebRootDir) {
-        this.pathToWebRootDir = pathToWebRootDir;
-    }
-
+    
     public int getnPollingRetries() {
         return nPollingRetries;
     }
