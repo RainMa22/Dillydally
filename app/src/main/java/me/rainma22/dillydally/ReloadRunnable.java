@@ -18,6 +18,10 @@ public class ReloadRunnable implements Runnable {
         this.dd = dd;
     }
 
+    public boolean isReloadFailed() {
+        return reloadFailed;
+    }
+
     @Override
     public void run() {
         try {
