@@ -63,10 +63,10 @@ public class DillyDally {
             throw new DillyDallyRuntimeException(e);
         }
     });
-    private ConfBean conf;
-    private CertificateGetterLoader certGetterLoader;
-    private CertificateGetterInterface certGetter = null;
-    private SyncedKeyManager km = new SyncedKeyManager();
+    ConfBean conf;
+    CertificateGetterLoader certGetterLoader;
+    CertificateGetterInterface certGetter = null;
+    SyncedKeyManager km = new SyncedKeyManager();
 
     public DillyDally(ConfBean conf) {
         this.conf = conf;
