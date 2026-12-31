@@ -6,7 +6,6 @@ package me.rainma22.dillydally;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.KeyManagementException;
 import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
 import java.security.UnrecoverableKeyException;
@@ -15,7 +14,6 @@ import java.time.Duration;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -83,29 +81,11 @@ public class Server {
                 }
                 https.start();
 
-                AtomicReference<HttpsServer> httpsRef = new AtomicReference<>(https);
-                AtomicBoolean reloadFailed = new AtomicBoolean(false);
                 logger.always().log("Http Server Started at http://" + "0.0.0.0:" + config.getHttpPort());
                 logger.always().log("Https Server Started at https://" + "0.0.0.0:" + config.getHttpsPort());
-                Executors.newScheduledThreadPool(1).scheduleWithFixedDelay(() -> {
-                    try {
-                        if (dd.shouldRenew() || reloadFailed.get()) {
-                            httpsRef.get().stop(0);
-                            HttpsServer newHttps = dd.createHttps();
-                            for (var e : httpsHandlerLayout.entrySet()) {
-                                newHttps.createContext(e.getKey(), e.getValue());
-                            }
-                            newHttps.start();
-                            reloadFailed.set(false);
-                            logger.info("https server refreshed and restarted");
-                            httpsRef.set(newHttps);
-                        }
-                    } catch (UnrecoverableKeyException | KeyManagementException | NoSuchAlgorithmException
-                            | CertificateException | KeyStoreException | IOException | RuntimeException e1) {
-                        logger.error("failed to restart Https server", e1);
-                        reloadFailed.set(true);
-                    }
-                }, 1l, 1l, TimeUnit.DAYS);
+                Executors.newScheduledThreadPool(1).scheduleWithFixedDelay(
+                        new ReloadRunnable(dd), 1l, 1l,
+                        TimeUnit.DAYS);
             } else {
                 for (var e : httpHandlerLayout.entrySet()) {
                     http.createContext(e.getKey(), e.getValue());
